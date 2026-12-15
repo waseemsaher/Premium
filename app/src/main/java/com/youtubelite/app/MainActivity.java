@@ -243,8 +243,13 @@ public class MainActivity extends Activity {
             }
             @Override public void onHideCustomView() { closeFullscreen(); }
         });
-        if (savedInstanceState != null) web.restoreState(savedInstanceState);
-        else { web.loadUrl(HOME); }
+        if (savedInstanceState != null && web.restoreState(savedInstanceState) != null) {
+            // Keep the existing page on recreation; do not replay the launch intent.
+        } else {
+            String incoming = ExternalLinks.fromIntent(getIntent());
+            web.loadUrl(incoming == null ? HOME : incoming);
+            if(incoming == null && ExternalLinks.isExternal(getIntent())) showInvalidLink();
+        }
         if (!prefs.getBoolean("tipShown", false)) {
             Toast.makeText(this, "Hold the YouTube logo for Lite settings", Toast.LENGTH_LONG).show();
             prefs.edit().putBoolean("tipShown", true).apply();
@@ -272,7 +277,7 @@ public class MainActivity extends Activity {
             "Resume last video", "Home", "Enter Picture-in-Picture",
             "Picture-in-Picture: " + (prefs.getBoolean("pip", true) ? "On" : "Off"),
             "Background audio: " + (prefs.getBoolean("background", true) ? "On" : "Off"),
-            "Android Picture-in-Picture settings", "Minimize video"};
+            "Android Picture-in-Picture settings", "Minimize video", "Open YouTube links by default"};
         new AlertDialog.Builder(this).setTitle("YouTube Lite settings").setItems(actions, (d, choice) -> {
             switch (choice) {
                 case 0: web.reload(); break;
@@ -293,6 +298,7 @@ public class MainActivity extends Activity {
                     break;
                 case 8: openPipSettings(); break;
                 case 9: enterMiniPlayer(); break;
+                case 10: openDefaultLinkSettings(); break;
             }
         }).show();
     }
@@ -881,6 +887,39 @@ public class MainActivity extends Activity {
             ",autoplay:" + prefs.getBoolean("autoplay", true) +
             "};if(window.__ylApply)window.__ylApply();})()";
         web.evaluateJavascript(settings, null);
+    }
+
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if(!ExternalLinks.isExternal(intent))return;
+        String url=ExternalLinks.fromIntent(intent);
+        if(url==null){showInvalidLink();return;}
+        if(web==null)return;
+        if(fullscreen!=null)closeFullscreen();
+        if(miniActive)exitMiniPlayer(false);
+        if(url.equals(web.getUrl()))return;
+        savePosition(true);
+        restoring=false;
+        web.loadUrl(url);
+    }
+
+    private void showInvalidLink(){
+        Toast.makeText(this,"No supported YouTube link found",Toast.LENGTH_SHORT).show();
+    }
+
+    private void openDefaultLinkSettings(){
+        new AlertDialog.Builder(this).setTitle("Open YouTube links")
+            .setMessage("Enable Open supported links and select the YouTube domains. If the original YouTube app owns the links, disable its default link handling first.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Android settings",(d,w)->{
+                Uri pkg=Uri.parse("package:"+getPackageName());
+                try {
+                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,pkg));
+                } catch(RuntimeException ex) {
+                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,pkg));
+                }
+            }).show();
     }
 
     private boolean isYouTube(String url) {
