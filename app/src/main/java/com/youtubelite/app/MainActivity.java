@@ -102,6 +102,38 @@ public class MainActivity extends Activity {
     private boolean inPip;
     private boolean serviceRunning;
     private float touchDownX, touchDownY;
+    private Button loadStatus;
+    private String pendingPage;
+    private boolean failed;
+    private final Runnable slowPage = () -> {
+        if (pendingPage != null && !failed) {
+            loadStatus.setText("التحميل بطيء · اضغط لإعادة المحاولة");
+            loadStatus.setVisibility(View.VISIBLE);
+        }
+    };
+    private void startLoading(String url) {
+        pendingPage = url;
+        failed = false;
+        loadStatus.setText("جارٍ التحميل…");
+        loadStatus.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(slowPage);
+        handler.postDelayed(slowPage, 12000);
+    }
+    private void pageReady(String url) {
+        if (!failed && url != null && url.equals(pendingPage)) {
+            handler.removeCallbacks(slowPage);
+            pendingPage = null;
+            loadStatus.setVisibility(View.GONE);
+        }
+    }
+    private void pageFailed(String url) {
+        if (!isYouTube(url) || (pendingPage != null && !url.equals(pendingPage))) return;
+        failed = true;
+        pendingPage = url;
+        handler.removeCallbacks(slowPage);
+        loadStatus.setText("تعذّر التحميل · اضغط لإعادة المحاولة");
+        loadStatus.setVisibility(View.VISIBLE);
+    }
     private double speed = 1.0;
 
     private final Runnable syncPosition = new Runnable() {
@@ -142,6 +174,13 @@ public class MainActivity extends Activity {
             if(inPip&&fullscreen==null){if(miniActive)applyMiniLayout();else applyExternalPipLayout();}
             else if(!miniActive&&!pipTransition&&r-l>dp(280))normalWebWidth=r-l;
         });
+        loadStatus = button("جارٍ التحميل…", () -> {
+            if (web != null && isYouTube(pendingPage)) web.loadUrl(pendingPage);
+        });
+        loadStatus.setBackgroundColor(0xee242424);
+        loadStatus.setPadding(dp(16),0,dp(16),0);
+        browserContainer.addView(loadStatus,new FrameLayout.LayoutParams(-2,dp(46),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL));
+        startLoading(HOME);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -172,7 +211,14 @@ public class MainActivity extends Activity {
         final GestureDetector gesture = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent event) { return true; }
             @Override public void onLongPress(MotionEvent event) {
-                if (touchDownX < dp(115) && touchDownY < dp(105)) showLiteSettings();
+                if (touchDownY > dp(68) || miniActive || inPip || fullscreen != null) return;
+                float fraction = touchDownX / Math.max(1, web.getWidth());
+                web.evaluateJavascript("(function(x,y){var h=document.documentElement,e=document.elementFromPoint(x,y);"
+                    +"if(e&&e.closest('ytm-logo, #logo, .logo-in-header, a[href=\"/\"]'))return true;"
+                    +"if(e&&e.closest('button,video,input,[role=button]'))return false;"
+                    +"return (getComputedStyle(h).direction==='rtl'||/^ar/i.test(h.lang)?innerWidth-x:x)<112;})("
+                    +fraction+"*innerWidth,"+(touchDownY/getResources().getDisplayMetrics().density)+")",
+                    ok -> { if ("true".equals(ok) && !isFinishing() && !isDestroyed()) showLiteSettings(); });
             }
         });
         web.setOnTouchListener((v, event) -> {
@@ -183,6 +229,7 @@ public class MainActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                startLoading(url);
                 pageGeneration++; detailsPending = false;
                 backgroundArmed = false;
                 leaving = false;
@@ -212,7 +259,17 @@ public class MainActivity extends Activity {
                 }
                 return null;
             }
+            @Override public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+                if (r.isForMainFrame()) pageFailed(r.getUrl().toString());
+            }
+            @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, android.webkit.WebResourceResponse response) {
+                if (r.isForMainFrame()) pageFailed(r.getUrl().toString());
+            }
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                if (!failed && isYouTube(url)) injectSettings();
+            }
             @Override public void onPageFinished(WebView view, String url) {
+                pageReady(url);
                 if (!isYouTube(url)) return;
                 if (url.contains("/watch") && !url.contains("/shorts/")) {
                     String previous = prefs.getString("lastUrl", "");
@@ -521,7 +578,7 @@ public class MainActivity extends Activity {
         if(inPip||fullscreen!=null||miniActive)return false;
         if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
             miniConsumed=false;miniDownX=event.getRawX();miniDownY=event.getRawY();
-            miniGesture=hasVideo&&videoRect!=null&&videoRect.contains((int)miniDownX,(int)miniDownY)
+            miniGesture=isWatchUrl(web.getUrl())&&hasVideo&&videoRect!=null&&videoRect.contains((int)miniDownX,(int)miniDownY)
                 &&miniDownY<videoRect.bottom-dp(25);
         }else if(event.getActionMasked()==MotionEvent.ACTION_MOVE&&miniGesture&&!miniConsumed){
             float dx=event.getRawX()-miniDownX,dy=event.getRawY()-miniDownY;
@@ -529,7 +586,7 @@ public class MainActivity extends Activity {
             else if(dy>dp(70)){
                 miniConsumed=true;miniGesture=false;
                 MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);web.onTouchEvent(cancel);cancel.recycle();
-                handler.post(this::enterMiniPlayer);return true;
+                handler.post(()->{if(web!=null&&isWatchUrl(web.getUrl()))enterMiniPlayer();});return true;
             }
         }else if(event.getActionMasked()==MotionEvent.ACTION_UP||event.getActionMasked()==MotionEvent.ACTION_CANCEL){
             boolean result=miniConsumed;miniGesture=false;miniConsumed=false;return result;
@@ -542,7 +599,7 @@ public class MainActivity extends Activity {
     }
     @SuppressLint("SetJavaScriptEnabled")
     private void enterMiniPlayer() {
-        if(miniActive||inPip||fullscreen!=null||!hasVideo||web==null)return;
+        if(miniActive||inPip||fullscreen!=null||!hasVideo||web==null||isShortsUrl(web.getUrl()))return;
         if(web.getWidth()>dp(280))normalWebWidth=web.getWidth();
         miniActive=true;
         miniX=-1; miniY=-1;
@@ -841,7 +898,7 @@ public class MainActivity extends Activity {
     private void setSpeed(double value) {
         speed = value;
         prefs.edit().putLong("speed", Double.doubleToLongBits(value)).apply();
-        web.evaluateJavascript("(function(){window.__ylSpeed=" + value + ";var v=document.querySelector('video');if(v)v.playbackRate=" + value + "})()", null);
+        web.evaluateJavascript("(function(){window.__ylSpeed=" + value + ";var v=window.__ylVideo?window.__ylVideo():document.querySelector('video');if(v)v.playbackRate=" + value + "})()", null);
         injectSettings();
     }
 
@@ -969,6 +1026,7 @@ public class MainActivity extends Activity {
         artworkCache.evictAll();
         destroyBrowse();
         if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); }
+        handler.removeCallbacks(slowPage);
         handler.removeCallbacks(syncPosition);
         stopPlaybackService();
         if (web != null) {

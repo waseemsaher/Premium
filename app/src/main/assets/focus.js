@@ -4,6 +4,52 @@
   var style = document.createElement('style');
   style.id = 'yl-focus-css';
   (document.head || document.documentElement).appendChild(style);
+  var seen = new WeakMap(), hold, timer, sx, sy, badge;
+  function activeVideo() {
+    return window.__ylVideo ? window.__ylVideo() : document.querySelector('video');
+  }
+  function initialRate(v) {
+    if (!v || !window.__ylSpeed || !v.readyState) return;
+    var key = location.pathname + location.search + v.currentSrc;
+    if (seen.get(v) === key) return;
+    seen.set(v,key);
+    if (window.__ylSpeed !== 1 && !hold) v.playbackRate = window.__ylSpeed;
+  }
+  function release() {
+    clearTimeout(timer);
+    if (!hold) return;
+    var old = hold;
+    hold = null;
+    if (old.v.playbackRate === 2) old.v.playbackRate = old.rate;
+    if (badge) badge.remove();
+  }
+  document.addEventListener('touchstart',function(e){
+    release();
+    var v=activeVideo();
+    if (!v || v.paused || e.touches.length!==1 || e.target.closest('button,a,input,[role=button],[role=slider]')) return;
+    var r=v.getBoundingClientRect(), t=e.touches[0];
+    sx=t.clientX; sy=t.clientY;
+    if (sx<r.left || sx>r.right || sy<r.top || sy>r.bottom-24) return;
+    var rate=v.playbackRate;
+    timer=setTimeout(function(){
+      if (v.paused || v!==activeVideo()) return;
+      hold={v:v,rate:rate};
+      v.playbackRate=2;
+      badge=document.createElement('div');
+      badge.textContent='2× ▶▶';
+      badge.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;left:50%;transform:translateX(-50%);color:white;background:#000b;border-radius:20px;padding:5px 14px;top:'+Math.max(8,r.top+12)+'px';
+      (document.body||document.documentElement).appendChild(badge);
+    },400);
+  },true);
+  document.addEventListener('touchmove',function(e){
+    var t=e.touches[0];
+    if (!t || Math.hypot(t.clientX-sx,t.clientY-sy)>14) release();
+  },true);
+  ['touchend','touchcancel','visibilitychange','yt-navigate-start'].forEach(function(name){
+    document.addEventListener(name,release,true);
+  });
+  document.addEventListener('contextmenu',function(e){if(hold)e.preventDefault();},true);
+  document.addEventListener('loadedmetadata',function(e){if(e.target===activeVideo())initialRate(e.target);},true);
   var lastPath = '';
   // Keep the existing video element and its decoder; expand its ancestor chain
   // in PiP so player wrappers cannot clip the video to a portrait page.
@@ -85,7 +131,7 @@
     }
     markShortsTabs(!!options.shorts);watchShortsNav();
     var v = window.__ylVideo?window.__ylVideo():document.querySelector('video');
-    if (v && window.__ylSpeed && Math.abs(v.playbackRate - window.__ylSpeed) > .01) v.playbackRate = window.__ylSpeed;
+    initialRate(v);
     if (options.shorts && location.pathname.indexOf('/shorts/') === 0 && lastPath !== location.pathname) {
       lastPath = location.pathname;
       location.replace('/');
