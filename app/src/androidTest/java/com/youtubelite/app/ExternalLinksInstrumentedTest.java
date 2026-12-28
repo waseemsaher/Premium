@@ -73,7 +73,10 @@ public class ExternalLinksInstrumentedTest {
             awaitUrl(scenario,WATCH+"&t=5");
             scenario.onActivity(a->{
                 Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"https://youtu.be/"+ID+"?t=9");
-                a.onNewIntent(share);
+                // ActivityScenario tracks lifecycle by the original intent filter.
+                Intent launch=a.getIntent();
+                try { a.onNewIntent(share); assertSame(share,a.getIntent()); }
+                finally { a.setIntent(launch); }
             });
             awaitUrl(scenario,WATCH+"&t=9");
         }

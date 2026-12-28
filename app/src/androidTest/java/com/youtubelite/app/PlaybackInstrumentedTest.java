@@ -125,7 +125,10 @@ public class PlaybackInstrumentedTest {
             js(scenario,"window.__ylMediaCommand('pause',0);true");waitFor(scenario,"document.querySelector('video').paused");
             js(scenario,"window.__ylMediaCommand('play',0);true");waitFor(scenario,"!document.querySelector('video').paused");
             target.getSharedPreferences("settings",Context.MODE_PRIVATE).edit().putBoolean("pip",false).commit();
-            target.startActivity(new android.content.Intent(target,MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            // Preserve the launch action and categories so ActivityScenario observes the return from PiP.
+            java.util.concurrent.atomic.AtomicReference<android.content.Intent> reopen=new java.util.concurrent.atomic.AtomicReference<>();
+            scenario.onActivity(a->reopen.set(new android.content.Intent(a.getIntent()).setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+            target.startActivity(reopen.get());
             for(int i=0;i<20&&pip.get();i++){SystemClock.sleep(500);scenario.onActivity(a->pip.set(a.isInPictureInPictureMode()));}
             assertFalse("Android exited PiP",pip.get());
             js(scenario,"document.querySelector('video').currentTime=0;document.querySelector('video').play();true");
