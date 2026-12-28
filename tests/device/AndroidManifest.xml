@@ -1,0 +1,1 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.youtubelite.smoke"><application android:hasCode="true"/><instrumentation android:name="com.youtubelite.app.Smoke" android:targetPackage="com.youtubelite.premium"/></manifest>

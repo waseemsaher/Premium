@@ -3,16 +3,29 @@ android {
     namespace 'com.youtubelite.app'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.youtubelite.app'
+        applicationId 'com.youtubelite.premium'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         minSdk 26
         targetSdk 32
-        versionCode 5
-        versionName '0.5.0'
+        versionCode 100
+        versionName '1.0.0'
     }
-    buildTypes { release { minifyEnabled false } }
+    // This build is distributed as a sideloaded APK, not through Google Play.
+    // Keep target SDK unchanged to preserve the tested playback behavior.
+    lint { disable 'ExpiredTargetSdkVersion' }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            signingConfig signingConfigs.debug
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
 dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+
+dependencies { androidTestImplementation 'androidx.test:runner:1.6.2'; androidTestImplementation 'androidx.test.ext:junit:1.2.1'; androidTestImplementation 'androidx.test:core:1.6.1' }

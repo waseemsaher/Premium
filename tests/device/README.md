@@ -1,0 +1,3 @@
+Standalone Android instrumentation harness for the locally built 1.0.0 APK. The two silent VP8 clips were generated with FFmpeg test patterns. These files are outside the Gradle source sets. The target and instrumentation APKs must share a signing certificate.
+
+Package Smoke.java as a separate test APK with this manifest and assets, compiling against the app classes and Android SDK. Run with `adb shell am instrument -w com.youtubelite.smoke/com.youtubelite.app.Smoke`. The harness intercepts page requests on the test WebView to serve embedded videos. It invokes the fullscreen callback directly and verifies requested orientations, then requests system PiP. The ordinary Gradle instrumentation tests are in app/src/androidTest.

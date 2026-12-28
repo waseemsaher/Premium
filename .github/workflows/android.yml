@@ -1,32 +1,51 @@
-name: Build Android APK
+name: Premium Android
 on:
   push:
     branches: [main, 'build/**']
+    paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  apk:
+  android:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Android SDK platform
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" || test -d "$ANDROID_HOME/platforms/android-35"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Test JavaScript logic
-        run: node tests/playback.test.js
-      - name: Build debug APK
+      - name: Check playback and touch controls
+        run: |
+          node tests/playback.test.js
+          node tests/gestures.test.js
+      - name: Build
         run: gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: YouTubeLite-debug-apk
+          name: Premium-debug
           path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+      - name: Enable KVM and prepare local video
+        run: |
+          sudo setfacl -m u:"$USER":rw /dev/kvm
+          mkdir -p app/src/androidTest/assets
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=160x90:rate=15 -t 30 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -b:v 48k -movflags +faststart app/src/androidTest/assets/fixture.mp4
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 32
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
+          disable-animations: true
+          script: gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.youtubelite.app.ExternalLinksInstrumentedTest,com.youtubelite.app.PlaybackInstrumentedTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-test-results
+          path: app/build/outputs/androidTest-results/
