@@ -34,6 +34,13 @@ public final class DownloadsTest {
         verify(Downloads.best(formats,false).url.endsWith("/720"));
         verify(Downloads.best(formats,true).url.endsWith("/aac"));
         verify(Downloads.formats(new JSONArray().put(base("video","silent")),"").isEmpty());
+        verify(DownloadService.choose(formats,720,false).url.endsWith("/720"));
+        verify(DownloadService.choose(formats,1080,false).audio.endsWith("/aac"));
+        verify(DownloadService.choose(formats,0,true).url.endsWith("/aac"));
+        verify(DownloadService.choose(formats,240,false)==null);
+        verify(DownloadService.choose(Collections.singletonList(formats.get(1)),0,true).ext.equals("m4a"));
+        verify(Downloads.formats(null,"https://x.googlevideo.com/path?mime=video%2fmp4").size()==1);
+        verify(Downloads.formats(null,"https://x.googlevideo.com/path?mime=video%2Fmp4&range=0-9").isEmpty());
         System.out.println(checks+" download selection tests passed");
         if(args.length>0)System.out.println(Downloads.SCAN);
     }

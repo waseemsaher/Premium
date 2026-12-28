@@ -20,6 +20,8 @@ public final class DownloadService extends Service {
     private static final int NOTE=193;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean destroyed;
+    static volatile String activeKey="",progressText="";
+    private boolean arabic;
     private long lastNotice;
     private volatile String current="";
     private static SharedPreferences db(Context c){return c.getSharedPreferences("premium_downloads",MODE_PRIVATE);}
@@ -34,9 +36,16 @@ public final class DownloadService extends Service {
         for(JSONObject j:jobs)try{j.put("order",now++);e.putString(j.getString("key"),j.toString());}catch(JSONException ignored){}
         e.apply();wake(c);
     }
+    static void recover(Context c){
+        if(!activeKey.isEmpty())return;
+        for(JSONObject j:jobs(c))if("queued".equals(j.optString("status"))){wake(c);return;}
+    }
     private static void wake(Context c){
         try{c.startForegroundService(new Intent(c,DownloadService.class));}
-        catch(RuntimeException e){android.widget.Toast.makeText(c,"Open Downloads to retry",android.widget.Toast.LENGTH_SHORT).show();}
+        catch(RuntimeException e){
+            for(JSONObject j:jobs(c))if("queued".equals(j.optString("status")))
+                finishJob(c,j,"failed",j.optBoolean("ar")?"افتح التطبيق وأعد المحاولة":"Open the app to retry");
+        }
     }
     private static JSONObject lookup(Context c,String key){
         try{return new JSONObject(db(c).getString(key,""));}catch(Exception ignored){return null;}
@@ -77,7 +86,7 @@ public final class DownloadService extends Service {
             new NotificationChannel(CHANNEL,"Downloads",NotificationManager.IMPORTANCE_LOW));
     }
     private Notification notice(String title,String text,int percent){
-        PendingIntent open=PendingIntent.getActivity(this,223,new Intent(this,MainActivity.class),
+        PendingIntent open=PendingIntent.getActivity(this,223,new Intent(this,MainActivity.class).setAction("com.youtubelite.premium.DOWNLOADS"),
             PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title).setContentText(text).setContentIntent(open).setOnlyAlertOnce(true)
@@ -85,11 +94,12 @@ public final class DownloadService extends Service {
         if(!current.isEmpty()){
             Intent pause=new Intent(this,DownloadService.class).setAction("pause").putExtra("key",current);
             PendingIntent p=PendingIntent.getService(this,224,pause,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,"Pause",p).build());
+            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,arabic?"إيقاف مؤقت":"Pause",p).build());
         }
         return b.build();
     }
     private void progress(String title,String text,int percent){
+        progressText=percent<0?text:percent+"%  ·  "+text;
         getSystemService(NotificationManager.class).notify(NOTE,notice(title,text,percent));
     }
     @Override public int onStartCommand(Intent i,int flags,int startId){
@@ -102,26 +112,36 @@ public final class DownloadService extends Service {
             try{
                 for(JSONObject j:jobs(this)){
                     if(destroyed)break;
+                    if(!"queued".equals(j.optString("status")))continue;
+                    JSONObject fresh=lookup(this,j.optString("key"));
+                    if(fresh==null||!"queued".equals(fresh.optString("status")))continue;
+                    j=fresh;
                     current=j.optString("key");
                     try{
                         check();
+                        arabic=j.optBoolean("ar");
+                        progressText="";activeKey=current;lastNotice=0;
                         process(j);
                     }catch(Halt ignored){}
                     catch(Exception e){
                         boolean ar=j.optBoolean("ar");
-                        String message=e instanceof SourceMissing?(ar?"لا يوجد ملف مباشر متاح":"No direct stream available"):
+                        String message=e instanceof NoFile?(ar?"يوتيوب يوفّر بثًا فقط لهذا الفيديو. افتحه واختر الحفظ أثناء التشغيل.":"Streaming only. Open the video and choose Save during playback."):
+                            e instanceof NoSpace?(ar?"المساحة غير كافية":"Insufficient storage"):
+                            e instanceof SourceMissing?(ar?"لا يوجد ملف مباشر متاح":"No direct stream available"):
                             e instanceof Unsupported?(ar?"صيغة غير مدعومة":"Unsupported media"):
                             (ar?"تحقق من الاتصال والمساحة أو افتح الفيديو مجددًا":"Check network and storage or reopen video");
                         finishJob(this,j,"failed",message);
                     }
                 }
-            }finally{current="";if(!destroyed)stopSelfResult(startId);}
+            }finally{if(current.equals(activeKey)){activeKey="";progressText="";}current="";if(!destroyed)stopSelfResult(startId);}
         });
         return START_STICKY;
     }
     @Override public void onDestroy(){destroyed=true;worker.shutdownNow();stopForeground(true);super.onDestroy();}
 
     private static final class SourceMissing extends IOException {}
+    private static final class NoFile extends IOException {}
+    private static final class NoSpace extends IOException {}
     private static final class Unsupported extends IOException {}
     private static boolean publicAddress(String host)throws IOException{
         for(InetAddress ip:InetAddress.getAllByName(host)){
@@ -136,7 +156,7 @@ public final class DownloadService extends Service {
         for(int n=0;n<6;n++){
             check();
             if(!Downloads.https(dest.toString(),false)||!publicAddress(dest.getHost()))throw new SourceMissing();
-            if(page&&!dest.getHost().equals("www.youtube.com"))throw new SourceMissing();
+            if(page&&!dest.getHost().equals("www.youtube.com")&&!dest.getHost().equals("m.youtube.com"))throw new SourceMissing();
             HttpURLConnection c=(HttpURLConnection)dest.openConnection();
             c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);c.setRequestProperty("Accept-Encoding","identity");
@@ -156,7 +176,16 @@ public final class DownloadService extends Service {
     private void resolve(JSONObject j)throws Exception{
         String id=j.getString("id");
         if(!id.matches("[A-Za-z0-9_-]{11}"))throw new SourceMissing();
-        HttpURLConnection c=connect("https://www.youtube.com/watch?v="+id,0,"",true);
+        progress(j.optString("title"),arabic?"جارٍ فحص الصيغ المتاحة":"Checking available formats",-1);
+        for(String host:new String[]{"www.youtube.com","m.youtube.com"}){
+            try{resolvePage(j,host);return;}
+            catch(NoFile|SourceMissing unavailable){if(host.startsWith("m."))throw unavailable;}
+        }
+    }
+    private void resolvePage(JSONObject j,String host)throws Exception{
+        String id=j.getString("id");
+        if(!id.matches("[A-Za-z0-9_-]{11}"))throw new SourceMissing();
+        HttpURLConnection c=connect("https://"+host+"/watch?v="+id,0,"",true);
         String html;
         try{
             if(c.getResponseCode()!=200)throw new SourceMissing();
@@ -177,11 +206,22 @@ public final class DownloadService extends Service {
             JSONArray group=data.optJSONArray(type); if(group==null)continue;
             for(int n=0;n<group.length();n++)items.put(group.opt(n));
         }
-        Downloads.Format f=Downloads.best(Downloads.formats(items,""),false);
-        if(f==null)throw new SourceMissing();
+        Downloads.Format f=choose(Downloads.formats(items,""),j.optInt("height"),"audio".equals(j.optString("mode")));
+        if(f==null)throw new NoFile();
         String prefix=j.has("index")?String.format(Locale.ROOT,"%03d ",j.optInt("index")):"";
         j.put("title",prefix+Downloads.safe(details.optString("title",id))).put("url",f.url)
             .put("audio",f.audio).put("ext",f.ext).put("label",f.label);
+    }
+    static Downloads.Format choose(List<Downloads.Format> all,int max,boolean sound){
+        if(sound){
+            Downloads.Format audio=Downloads.best(all,true);
+            if(audio!=null)return audio;
+            Downloads.Format muxed=Downloads.best(all,false);
+            return muxed==null?null:new Downloads.Format(muxed.audio.isEmpty()?muxed.url:muxed.audio,"m4a","M4A");
+        }
+        if(max<=0)return Downloads.best(all,false);
+        for(Downloads.Format f:all)if(!f.sound()&&f.height>0&&f.height<=max)return f;
+        return null;
     }
     private void fetch(String raw,File file,String title)throws IOException{
         File tag=new File(file+".etag"),ready=new File(file+".ready");
@@ -208,9 +248,12 @@ public final class DownloadService extends Service {
                     if(!range.matches()||Long.parseLong(range.group(1))!=offset){tag.delete();throw new IOException();}
                     total=Long.parseLong(range.group(3));
                 }else offset=0;
-                if(total>0&&total-offset>file.getParentFile().getUsableSpace()-8388608L)throw new IOException();
+                if(total>0&&total-offset>file.getParentFile().getUsableSpace()-8388608L)throw new NoSpace();
                 String newTag=c.getHeaderField("ETag");
                 if(newTag==null||newTag.startsWith("W/"))newTag=c.getHeaderField("Last-Modified");
+                if(offset>0&&newTag!=null&&!etag.equals(newTag)){
+                    tag.delete();file.delete();throw new IOException();
+                }
                 tag.delete();
                 try(InputStream in=new BufferedInputStream(c.getInputStream());FileOutputStream out=new FileOutputStream(file,offset>0)){
                     if(newTag!=null)try(DataOutputStream o=new DataOutputStream(new FileOutputStream(tag))){o.writeUTF(newTag);}
@@ -225,7 +268,7 @@ public final class DownloadService extends Service {
                 }
                 if(offset==0||total>0&&offset!=total)throw new IOException();
                 check();tag.delete();ready.createNewFile();return;
-            }catch(Halt|SourceMissing|Unsupported e){throw e;}
+            }catch(Halt|SourceMissing|Unsupported|NoSpace e){throw e;}
             catch(IOException e){if(attempt==3)throw e;}
             finally{if(c!=null)c.disconnect();}
         }
@@ -233,12 +276,23 @@ public final class DownloadService extends Service {
 
     private void process(JSONObject j)throws Exception{
         progress(j.optString("title"),j.optBoolean("ar")?"جارٍ التحضير":"Preparing",-1);
-        if(j.has("id"))resolve(j);
+        boolean direct=j.has("url");
+        if(j.has("id")&&!direct)resolve(j);
+        try{transfer(j);}
+        catch(SourceMissing expired){
+            if(!direct||!j.has("id"))throw expired;
+            j.remove("url");j.remove("audio");
+            resolve(j);check();transfer(j);
+        }
+    }
+    private void transfer(JSONObject j)throws Exception{
         String title=j.getString("title"),ext=j.getString("ext"),other=j.optString("audio");
         File file=new File(getFilesDir(),current+".part"),pair=new File(getFilesDir(),current+".audio");
         File output=new File(getFilesDir(),current+".mux");
         try{
-            fetch(j.getString("url"),file,title);
+            if(j.optBoolean("local")){
+                if(!new File(file+".ready").isFile()||!file.isFile()||file.length()==0)throw new Unsupported();
+            }else fetch(j.getString("url"),file,title);
             if(!other.isEmpty())fetch(other,pair,title);
             int from=j.optInt("start"),to=j.optInt("end");
             File src=file;
@@ -250,12 +304,16 @@ public final class DownloadService extends Service {
             check();
             String name=Downloads.safe(title)+(from>0||to>0?" "+from+"-"+(to==0?"end":to):"")+"-"+current.substring(0,6)+"."+ext;
             String mime="mp4".equals(ext)?"video/mp4":"webm".equals(ext)?"video/webm":"m4a".equals(ext)?"audio/mp4":"mp3".equals(ext)?"audio/mpeg":"audio/ogg";
+            if("weba".equals(ext))mime="audio/webm";
+            if("opus".equals(ext))mime="audio/opus";
+            if(src.getParentFile().getUsableSpace()<src.length()+8388608L)throw new NoSpace();
+            check();progress(title,arabic?"جارٍ حفظ الملف":"Saving file",-1);
             Uri result=publish(src,name,mime);
             j.put("uri",result.toString());finishJob(this,j,"done","");
             file.delete();pair.delete();
         }catch(Halt e){throw e;}
         catch(Exception e){
-            if(j.has("id")){j.remove("url");j.remove("audio");}
+            if(j.has("id")&&(e instanceof SourceMissing||e instanceof Unsupported)){j.remove("url");j.remove("audio");}
             if(e instanceof Unsupported||e instanceof SourceMissing){file.delete();pair.delete();}
             throw e;
         }finally{

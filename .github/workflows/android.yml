@@ -46,6 +46,7 @@ jobs:
           disable-animations: true
           script: |
             adb install docs/Premium-1.0.apk
+            adb install -r docs/Premium-1.0.1.apk
             adb shell am start -W -n com.youtubelite.premium/com.youtubelite.app.MainActivity
             sleep 4
             adb shell pidof com.youtubelite.premium

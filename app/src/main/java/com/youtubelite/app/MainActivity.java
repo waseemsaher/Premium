@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private LinearLayout controls;
     private int previousOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private WebView web;
+    private boolean downloadRecoveryDone;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private boolean restoring;
@@ -331,7 +332,9 @@ public class MainActivity extends Activity {
             web.loadUrl(entryUrl(incoming));
             if(incoming == null && ExternalLinks.isExternal(getIntent())) showInvalidLink();
         }
-        if (LinkSetup.ACTION.equals(getIntent().getAction())) {
+        if ("com.youtubelite.premium.DOWNLOADS".equals(getIntent().getAction())) {
+            new Downloads.Picker(this,ar,new org.json.JSONObject()).history();
+        } else if (LinkSetup.ACTION.equals(getIntent().getAction())) {
             links.show(false);
         } else if (android.content.Intent.ACTION_MAIN.equals(getIntent().getAction()) &&
                    !prefs.getBoolean("linkSetup14",false)) {
@@ -1063,6 +1066,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         links.onResume();
+        if(!downloadRecoveryDone){downloadRecoveryDone=true;DownloadService.recover(this);}
         activityVisible = true;
         leaving = inPip || isInPictureInPictureMode();
         if(!leaving)setPipTransition(false);
@@ -1135,6 +1139,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if("com.youtubelite.premium.DOWNLOADS".equals(intent.getAction())){new Downloads.Picker(this,ar,new org.json.JSONObject()).history();return;}
         if(LinkSetup.ACTION.equals(intent.getAction())){ links.show(false); return; }
         if(!ExternalLinks.isExternal(intent))return;
         links.dismiss();tools.clearOverlay();
@@ -1216,6 +1221,7 @@ public class MainActivity extends Activity {
         savePosition(true);
         backgroundArmed = false;
         if(tools!=null)tools.destroy();
+        PlaybackSave.cancel(this);
         artworkWorker.shutdownNow();
         artworkCache.evictAll();
         destroyBrowse();
