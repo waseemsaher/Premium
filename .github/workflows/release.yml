@@ -1,0 +1,22 @@
+name: Publish signed Premium 1.0
+on:
+  push:
+    branches: [main]
+    paths: ['docs/Premium-1.0.apk']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify docs/Premium-1.0.apk
+          if ! gh release view v1.0 >/dev/null 2>&1; then
+            gh release create v1.0 docs/Premium-1.0.apk SHA256SUMS --target "$GITHUB_SHA" --title "Premium v1.0" --notes "Android 8+. Install alongside Lite 0.x, then choose supported links in Android settings. See the README for setup and media compatibility."
+          fi

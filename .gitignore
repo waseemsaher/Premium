@@ -10,3 +10,4 @@ local.properties
 *.properties.local
 *.idsig
 __pycache__/
+tests/device/assets/*.webm

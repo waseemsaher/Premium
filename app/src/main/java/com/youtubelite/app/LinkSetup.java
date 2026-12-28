@@ -58,6 +58,10 @@ final class LinkSetup {
         }
     }
 
+    private boolean arabic(){
+        return owner.getSharedPreferences("settings",0).getBoolean("arabic","ar".equals(java.util.Locale.getDefault().getLanguage()));
+    }
+
     void show(boolean firstLaunch) {
         if (owner.isFinishing() || owner.isDestroyed() || owner.isInPictureInPictureMode()) return;
         List<String> todo = pending();
@@ -75,11 +79,19 @@ final class LinkSetup {
         } else {
             message = "In Open by default, allow supported links. If Android asks which app to use, choose Premium and Always. Clear any existing defaults in YouTube first.";
         }
+        boolean ar=arabic();
+        if (ar) {
+            if(ready) message="تم تفعيل روابط يوتيوب الخمسة في Premium. قد تفتح بعض التطبيقات الروابط في متصفحها الداخلي.";
+            else if(Build.VERSION.SDK_INT>=31) message="فعّل فتح الروابط المتوافقة، ثم اضغط إضافة رابط واختر العناوين التالية.\\n\\n"
+                +String.join("\\n",todo==null?java.util.Arrays.asList(HOSTS):todo)
+                +"\\n\\nلو الروابط مرتبطة بتطبيق تاني، عطّل فتح الروابط فيه أولاً. اضغط YouTube لفتح إعدادات التطبيق الأصلي.";
+            else message="من الفتح بشكل افتراضي، فعّل فتح الروابط المتوافقة. امسح الإعدادات الافتراضية ليوتيوب ثم اختر Premium ودائمًا.";
+        }
         AlertDialog.Builder b = new AlertDialog.Builder(owner)
-            .setTitle(ready ? "YouTube links enabled" : "Open YouTube links in Lite")
+            .setTitle(ar?(ready?"تم تفعيل الروابط":"فتح روابط يوتيوب في Premium"):ready ? "YouTube links enabled" : "Open YouTube links in Premium")
             .setMessage(message)
-            .setNegativeButton(ready ? "Done" : "Later",null)
-            .setPositiveButton("Set up",(d,w)->open(owner.getPackageName()));
+            .setNegativeButton(ar?(ready?"تم":"لاحقًا"):ready ? "Done" : "Later",null)
+            .setPositiveButton(ar?"إعداد":"Set up",(d,w)->open(owner.getPackageName()));
         if (!ready) b.setNeutralButton("YouTube",(d,w)->open(YOUTUBE));
         dialog = b.show();
     }
@@ -96,6 +108,6 @@ final class LinkSetup {
                 return;
             } catch (RuntimeException ignored) {}
         }
-        Toast.makeText(owner,"Open Settings → Apps → Open by default",Toast.LENGTH_LONG).show();
+        Toast.makeText(owner,arabic()?"افتح الإعدادات ← التطبيقات ← الفتح بشكل افتراضي":"Open Settings → Apps → Open by default",Toast.LENGTH_LONG).show();
     }
 }

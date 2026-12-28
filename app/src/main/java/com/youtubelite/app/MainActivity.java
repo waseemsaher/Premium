@@ -283,7 +283,11 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view, String url) {
                 pageReady(url);
-                if(isGoogleLogin(url)){checkLoginResult(url);return;}
+                if(isGoogleLogin(url)){
+                    checkLoginResult(url);
+                    view.postDelayed(()->{if(web==view&&!isDestroyed()&&url.equals(view.getUrl()))checkLoginResult(url);},1250);
+                    return;
+                }
                 if(!failed)retries=0;
                 if (failed || !isYouTube(url)) return;
                 if (url.contains("/watch") && !url.contains("/shorts/")) {
