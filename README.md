@@ -2,7 +2,7 @@
 
 An independent, open-source Android client for watching YouTube through the mobile website. Premium is the name of this project. It has no affiliation with Google or YouTube and grants no paid subscription.
 
-[Installation guide](https://waseemsaher.github.io/Youtube-lite/) · [Download the signed APK](https://github.com/waseemsaher/Youtube-lite/raw/main/docs/Premium-1.0.apk) · [Report a problem](https://github.com/waseemsaher/Youtube-lite/issues)
+[Installation guide](https://waseemsaher.github.io/Premium/) · [Download the signed APK](https://github.com/waseemsaher/Premium/raw/main/docs/Premium-1.0.apk) · [Report a problem](https://github.com/waseemsaher/Premium/issues)
 
 ## Get started
 
